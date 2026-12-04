@@ -34,11 +34,16 @@ jobs:
             [ "$attempt" = "3" ] && exit 1
             echo "npm ci failed (attempt $attempt), retrying"; sleep $((attempt * 20))
           done
-          for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && break
-            [ "$attempt" = "3" ] && exit 1
-            echo "apt install ffmpeg failed (attempt $attempt), retrying"; sleep $((attempt * 15))
-          done
+          # ffmpeg: skip the download when the runner already has it. Each apt attempt is limited to 150 s, because a slow Ubuntu mirror
+          # once held this step for 49 minutes (2026-12-04) and made later runs queue and be cancelled.
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              timeout 150 sudo apt-get update -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=20 \
+                && timeout 150 sudo apt-get install -y -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=20 ffmpeg && break
+              [ "$attempt" = "3" ] && exit 1
+              echo "apt install ffmpeg failed (attempt $attempt), retrying"; sleep $((attempt * 15))
+            done
+          fi
           ffmpeg -version | head -1
       - name: Photo lookup cache
         uses: actions/cache@v4
